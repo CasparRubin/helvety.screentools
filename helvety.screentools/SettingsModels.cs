@@ -13,7 +13,7 @@ namespace helvety.screentools
         ScreenshotQualityMode ScreenshotQualityMode,
         bool ShowScreenshotOverlayInstructions,
         bool MinimizeToTrayOnClose,
-        /// <summary>User wants the packaged app registered for sign-in startup (see <see cref="Services.StartupLaunchService"/>).</summary>
+        /// <summary>User wants the app registered for sign-in startup (see <see cref="Services.StartupLaunchService"/>).</summary>
         bool RunAtWindowsStartup,
         /// <summary>When false, the low-level keyboard hook ignores screenshot and Live Draw chord sequences (Escape-to-cancel during overlays may still run).</summary>
         bool GlobalHotkeyListenersEnabled,

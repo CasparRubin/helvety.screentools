@@ -3,6 +3,7 @@ using helvety.screentools.Services;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using System;
+using System.Threading.Tasks;
 using Windows.ApplicationModel;
 
 namespace helvety.screentools.Views.Settings
@@ -13,6 +14,7 @@ namespace helvety.screentools.Views.Settings
         private bool _isUpdatingEditorPerformanceModeSelection;
         private bool _isUpdatingBorderIntensitySelection;
         private bool _isUpdatingStartWithWindowsSelection;
+        private bool _isApplyingStartWithWindows;
         private bool _isUpdatingGlobalHotkeyListenersSelection;
 
         public GeneralSettingsPage()
@@ -77,11 +79,25 @@ namespace helvety.screentools.Views.Settings
             }
 
             WindowsStartupSection.Visibility = Microsoft.UI.Xaml.Visibility.Visible;
-            var settings = SettingsService.Load();
+            _ = LoadStartWithWindowsToggleFromOsAsync();
+        }
+
+        private async Task LoadStartWithWindowsToggleFromOsAsync()
+        {
+            if (_isApplyingStartWithWindows)
+            {
+                return;
+            }
+
+            var osState = await StartupLaunchService.GetStateAsync();
+            var isOn = osState is null
+                ? SettingsService.Load().RunAtWindowsStartup
+                : StartupLaunchService.IsEffectivelyEnabled(osState);
+
             _isUpdatingStartWithWindowsSelection = true;
             try
             {
-                StartWithWindowsToggle.IsOn = settings.RunAtWindowsStartup;
+                StartWithWindowsToggle.IsOn = isOn;
             }
             finally
             {
@@ -149,37 +165,45 @@ namespace helvety.screentools.Views.Settings
 
         private async void StartWithWindowsToggle_Toggled(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
         {
-            if (_isUpdatingStartWithWindowsSelection || !StartupLaunchService.IsSupported)
+            if (_isUpdatingStartWithWindowsSelection || _isApplyingStartWithWindows || !StartupLaunchService.IsSupported)
             {
                 return;
             }
 
-            if (StartWithWindowsToggle.IsOn)
+            _isApplyingStartWithWindows = true;
+            try
             {
-                SettingsService.SaveRunAtWindowsStartup(true);
-                var state = await StartupLaunchService.RequestEnableAsync();
-                if (state != StartupTaskState.Enabled)
+                if (StartWithWindowsToggle.IsOn)
+                {
+                    SettingsService.SaveRunAtWindowsStartup(true);
+                    var state = await StartupLaunchService.RequestEnableAsync();
+                    if (!StartupLaunchService.IsEffectivelyEnabled(state))
+                    {
+                        SettingsService.SaveRunAtWindowsStartup(false);
+                        _isUpdatingStartWithWindowsSelection = true;
+                        try
+                        {
+                            StartWithWindowsToggle.IsOn = false;
+                        }
+                        finally
+                        {
+                            _isUpdatingStartWithWindowsSelection = false;
+                        }
+
+                        InAppToastService.Show(
+                            "Startup was not enabled. You can turn it on in Windows Settings → Apps → Startup.",
+                            InAppToastSeverity.Warning);
+                    }
+                }
+                else
                 {
                     SettingsService.SaveRunAtWindowsStartup(false);
-                    _isUpdatingStartWithWindowsSelection = true;
-                    try
-                    {
-                        StartWithWindowsToggle.IsOn = false;
-                    }
-                    finally
-                    {
-                        _isUpdatingStartWithWindowsSelection = false;
-                    }
-
-                    InAppToastService.Show(
-                        "Startup was not enabled. You can turn it on in Windows Settings → Apps → Startup.",
-                        InAppToastSeverity.Warning);
+                    await StartupLaunchService.DisableAsync();
                 }
             }
-            else
+            finally
             {
-                SettingsService.SaveRunAtWindowsStartup(false);
-                await StartupLaunchService.DisableAsync();
+                _isApplyingStartWithWindows = false;
             }
         }
 

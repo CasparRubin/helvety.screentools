@@ -143,85 +143,98 @@ namespace helvety.screentools.Capture
 
         private nint KeyboardHookCallback(int nCode, nuint wParam, nint lParam)
         {
-            HotkeySessionKind? triggeredSession = null;
-            string? triggeredDisplay = null;
-
-            if (nCode >= 0)
+            try
             {
-                var message = (uint)wParam;
-                var keyData = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
+                HotkeySessionKind? triggeredSession = null;
+                string? triggeredDisplay = null;
+                var eatKey = false;
 
-                lock (_stateLock)
+                if (nCode >= 0)
                 {
-                    if (message is WmKeydown or WmSyskeydown)
+                    var message = (uint)wParam;
+                    var keyData = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
+
+                    lock (_stateLock)
                     {
-                        if (keyData.VkCode == VkEscape && ActiveOverlayCancelService.TryCancelFromEscape())
+                        if (message is WmKeydown or WmSyskeydown)
                         {
-                            return (nint)1;
-                        }
-
-                        if (_captureBinding is not null)
-                        {
-                            HandleRuntimeKeyDown(keyData.VkCode, _captureBinding.Value, ref _captureState);
-                        }
-
-                        if (_liveDrawBinding is not null)
-                        {
-                            HandleRuntimeKeyDown(keyData.VkCode, _liveDrawBinding.Value, ref _liveDrawState);
-                        }
-                    }
-                    else if (message is WmKeyup or WmSyskeyup)
-                    {
-                        var captureCompleted = false;
-                        var liveCompleted = false;
-                        var captureBinding = _captureBinding;
-                        var liveDrawBinding = _liveDrawBinding;
-
-                        if (captureBinding is not null)
-                        {
-                            captureCompleted = TryCompleteSequenceStepOnKeyUp(keyData.VkCode, captureBinding.Value, ref _captureState);
-                        }
-
-                        if (liveDrawBinding is not null)
-                        {
-                            liveCompleted = TryCompleteSequenceStepOnKeyUp(keyData.VkCode, liveDrawBinding.Value, ref _liveDrawState);
-                        }
-
-                        if (captureCompleted && liveCompleted && BindingsEqual(captureBinding, liveDrawBinding))
-                        {
-                            ResetLiveDrawSequenceState();
-                            if (ActiveOverlayCancelService.TryCancelFromRepeatHotkey(HotkeySessionKind.Screenshot) ||
-                                ActiveOverlayCancelService.TryCancelFromRepeatHotkey(HotkeySessionKind.LiveDraw))
+                            if (keyData.VkCode == VkEscape && ActiveOverlayCancelService.TryCancelFromEscape())
                             {
-                                return CallNextHookEx(_keyboardHookHandle, nCode, wParam, lParam);
+                                eatKey = true;
                             }
-
-                            triggeredSession = HotkeySessionKind.Screenshot;
-                            triggeredDisplay = captureBinding?.Display;
-                        }
-                        else if (captureCompleted)
-                        {
-                            if (!ActiveOverlayCancelService.TryCancelFromRepeatHotkey(HotkeySessionKind.Screenshot))
+                            else
                             {
-                                triggeredSession = HotkeySessionKind.Screenshot;
-                                triggeredDisplay = captureBinding?.Display;
+                                if (_captureBinding is not null)
+                                {
+                                    HandleRuntimeKeyDown(keyData.VkCode, _captureBinding.Value, ref _captureState);
+                                }
+
+                                if (_liveDrawBinding is not null)
+                                {
+                                    HandleRuntimeKeyDown(keyData.VkCode, _liveDrawBinding.Value, ref _liveDrawState);
+                                }
                             }
                         }
-                        else if (liveCompleted)
+                        else if (message is WmKeyup or WmSyskeyup)
                         {
-                            if (!ActiveOverlayCancelService.TryCancelFromRepeatHotkey(HotkeySessionKind.LiveDraw))
+                            var captureCompleted = false;
+                            var liveCompleted = false;
+                            var captureBinding = _captureBinding;
+                            var liveDrawBinding = _liveDrawBinding;
+
+                            if (captureBinding is not null)
                             {
-                                triggeredSession = HotkeySessionKind.LiveDraw;
-                                triggeredDisplay = liveDrawBinding?.Display;
+                                captureCompleted = TryCompleteSequenceStepOnKeyUp(keyData.VkCode, captureBinding.Value, ref _captureState);
+                            }
+
+                            if (liveDrawBinding is not null)
+                            {
+                                liveCompleted = TryCompleteSequenceStepOnKeyUp(keyData.VkCode, liveDrawBinding.Value, ref _liveDrawState);
+                            }
+
+                            if (captureCompleted && liveCompleted && BindingsEqual(captureBinding, liveDrawBinding))
+                            {
+                                ResetLiveDrawSequenceState();
+                                if (!ActiveOverlayCancelService.TryCancelFromRepeatHotkey(HotkeySessionKind.Screenshot) &&
+                                    !ActiveOverlayCancelService.TryCancelFromRepeatHotkey(HotkeySessionKind.LiveDraw))
+                                {
+                                    triggeredSession = HotkeySessionKind.Screenshot;
+                                    triggeredDisplay = captureBinding?.Display;
+                                }
+                            }
+                            else if (captureCompleted)
+                            {
+                                if (!ActiveOverlayCancelService.TryCancelFromRepeatHotkey(HotkeySessionKind.Screenshot))
+                                {
+                                    triggeredSession = HotkeySessionKind.Screenshot;
+                                    triggeredDisplay = captureBinding?.Display;
+                                }
+                            }
+                            else if (liveCompleted)
+                            {
+                                if (!ActiveOverlayCancelService.TryCancelFromRepeatHotkey(HotkeySessionKind.LiveDraw))
+                                {
+                                    triggeredSession = HotkeySessionKind.LiveDraw;
+                                    triggeredDisplay = liveDrawBinding?.Display;
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (triggeredSession.HasValue && !string.IsNullOrWhiteSpace(triggeredDisplay))
+                if (triggeredSession.HasValue && !string.IsNullOrWhiteSpace(triggeredDisplay))
+                {
+                    HotkeyPressed?.Invoke(triggeredSession.Value, triggeredDisplay);
+                }
+
+                if (eatKey)
+                {
+                    return (nint)1;
+                }
+            }
+            catch (Exception ex)
             {
-                HotkeyPressed?.Invoke(triggeredSession.Value, triggeredDisplay);
+                AppLog.Error("Global hotkey hook callback failed.", ex);
             }
 
             return CallNextHookEx(_keyboardHookHandle, nCode, wParam, lParam);

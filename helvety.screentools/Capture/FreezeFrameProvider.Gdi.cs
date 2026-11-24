@@ -22,6 +22,7 @@ namespace helvety.screentools.Capture
             var top = bounds.Y;
             var width = bounds.Width;
             var height = bounds.Height;
+            VirtualScreenBounds.ThrowIfUnsupported(bounds);
 
             var screenDc = GetDC(nint.Zero);
             if (screenDc == nint.Zero)

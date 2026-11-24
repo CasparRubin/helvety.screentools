@@ -114,6 +114,7 @@ namespace helvety.screentools
 
         internal void MarkHiddenToTray()
         {
+            WindowExtensions.Hide(this);
             IsHiddenToTray = true;
         }
 

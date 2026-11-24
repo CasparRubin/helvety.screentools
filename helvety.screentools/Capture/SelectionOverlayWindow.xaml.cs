@@ -183,6 +183,7 @@ namespace helvety.screentools.Capture
 
         private void RenderBackground()
         {
+            VirtualScreenBounds.ThrowIfUnsupported(_freezeFrame.VirtualBounds);
             var bitmap = new WriteableBitmap(_freezeFrame.VirtualBounds.Width, _freezeFrame.VirtualBounds.Height);
             using var stream = bitmap.PixelBuffer.AsStream();
             stream.Write(_freezeFrame.PixelData, 0, _freezeFrame.PixelData.Length);

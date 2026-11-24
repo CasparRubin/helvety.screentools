@@ -1,5 +1,4 @@
 using Microsoft.UI.Xaml;
-using Microsoft.Windows.AppLifecycle;
 using System;
 using System.Threading.Tasks;
 using helvety.screentools.Capture;
@@ -9,6 +8,11 @@ namespace helvety.screentools
 {
     public partial class App : Application
     {
+        private const int DesktopShellWaitTimeoutMilliseconds = 15000;
+        private const int DesktopShellPollMilliseconds = 250;
+        private const int TrayCreateRetryCount = 3;
+        private const int TrayCreateRetryDelayMilliseconds = 500;
+
         private MainWindow? _window;
         private CaptureCoordinator? _captureCoordinator;
         private LiveDrawCoordinator? _liveDrawCoordinator;
@@ -37,6 +41,9 @@ namespace helvety.screentools
 
         protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
         {
+            var silentLaunch = StartupLaunchService.IsSilentStartupLaunch();
+            AppLog.Info(silentLaunch ? "Launching from Windows startup (hidden to tray)." : "Launching with main window.");
+
             try
             {
                 SettingsService.InitializeSaveFolderOnStartup();
@@ -46,11 +53,19 @@ namespace helvety.screentools
                 AppLog.Warn("Save folder init failed.", ex);
             }
 
-            _window = new MainWindow();
-            MainAppWindow = _window;
-            _window.DispatcherQueue.TryEnqueue(() => _ = ApplyStartupLaunchPreferenceAsync());
+            try
+            {
+                _window = new MainWindow();
+                MainAppWindow = _window;
+                _window.Closed += MainWindow_Closed;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Main window failed to create.", ex);
+                return;
+            }
 
-            if (IsActivatedByStartupTask())
+            if (silentLaunch)
             {
                 _window.MarkHiddenToTray();
             }
@@ -59,29 +74,87 @@ namespace helvety.screentools
                 _window.Activate();
             }
 
-            var freezeFrameProvider = new GdiFreezeFrameProvider();
-            var imageSaveService = new ImageSaveService();
-            _captureCoordinator = new CaptureCoordinator(
-                freezeFrameProvider,
-                imageSaveService,
-                _window.DispatcherQueue);
-
-            _liveDrawCoordinator = new LiveDrawCoordinator(_window.DispatcherQueue);
-
-            HotkeyService = new HotkeyService();
-            HotkeyService.HotkeyPressed += HotkeyService_HotkeyPressed;
-            HotkeyService.Start();
-            _window.Closed += MainWindow_Closed;
             try
             {
-                _trayIconService = new TrayIconService(
-                    openMainWindow: RestoreMainWindowFromTray,
-                    exitApplication: ExitApplication);
+                var freezeFrameProvider = new GdiFreezeFrameProvider();
+                var imageSaveService = new ImageSaveService();
+                _captureCoordinator = new CaptureCoordinator(
+                    freezeFrameProvider,
+                    imageSaveService,
+                    _window.DispatcherQueue);
+
+                _liveDrawCoordinator = new LiveDrawCoordinator(_window.DispatcherQueue);
+
+                HotkeyService = new HotkeyService();
+                HotkeyService.HotkeyPressed += HotkeyService_HotkeyPressed;
+                HotkeyService.Start();
             }
             catch (Exception ex)
             {
-                AppLog.Warn("Tray icon unavailable.", ex);
+                AppLog.Error("Launch services failed.", ex);
             }
+
+            _window.DispatcherQueue.TryEnqueue(() => _ = FinishTrayAndStartupAsync(silentLaunch));
+        }
+
+        private async Task FinishTrayAndStartupAsync(bool silentLaunch)
+        {
+            await ApplyStartupLaunchPreferenceAsync();
+
+            if (silentLaunch)
+            {
+                await WaitForDesktopShellAsync();
+            }
+
+            var trayCreated = await TryCreateTrayIconAsync();
+            if (!trayCreated && silentLaunch)
+            {
+                AppLog.Warn("Tray icon unavailable after retries; showing main window.");
+                RestoreMainWindowFromTray();
+            }
+        }
+
+        private async Task<bool> TryCreateTrayIconAsync()
+        {
+            for (var attempt = 1; attempt <= TrayCreateRetryCount; attempt++)
+            {
+                try
+                {
+                    _trayIconService?.Dispose();
+                    _trayIconService = null;
+                    _trayIconService = new TrayIconService(
+                        openMainWindow: QueueRestoreMainWindowFromTray,
+                        exitApplication: ExitApplication);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Warn($"Tray icon create attempt {attempt} failed.", ex);
+                    if (attempt < TrayCreateRetryCount)
+                    {
+                        await Task.Delay(TrayCreateRetryDelayMilliseconds);
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static async Task WaitForDesktopShellAsync()
+        {
+            var elapsedMilliseconds = 0;
+            while (elapsedMilliseconds < DesktopShellWaitTimeoutMilliseconds)
+            {
+                if (NativeInterop.FindWindow("Shell_TrayWnd", null) != nint.Zero)
+                {
+                    return;
+                }
+
+                await Task.Delay(DesktopShellPollMilliseconds);
+                elapsedMilliseconds += DesktopShellPollMilliseconds;
+            }
+
+            AppLog.Warn("Desktop shell tray window not found before timeout.");
         }
 
         private void MainWindow_Closed(object sender, WindowEventArgs args)
@@ -113,7 +186,7 @@ namespace helvety.screentools
             {
                 HotkeySessionKind.Screenshot => "Screenshot",
                 HotkeySessionKind.LiveDraw => "Live Draw",
-                _ => kind.ToString()
+                _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown hotkey session kind.")
             };
             SessionStatusPublished?.Invoke($"{sessionLabel} hotkey {hotkeyDisplay} pressed.");
             try
@@ -161,6 +234,11 @@ namespace helvety.screentools
             await _liveDrawCoordinator.RunLiveDrawAsync(message => SessionStatusPublished?.Invoke(message));
         }
 
+        private void QueueRestoreMainWindowFromTray()
+        {
+            _window?.DispatcherQueue.TryEnqueue(RestoreMainWindowFromTray);
+        }
+
         private void RestoreMainWindowFromTray()
         {
             _window?.RestoreFromTray();
@@ -197,19 +275,6 @@ namespace helvety.screentools
             catch (Exception ex)
             {
                 AppLog.Warn("Startup launch preference apply failed.", ex);
-            }
-        }
-
-        private static bool IsActivatedByStartupTask()
-        {
-            try
-            {
-                var activatedArgs = AppInstance.GetCurrent().GetActivatedEventArgs();
-                return activatedArgs.Kind == ExtendedActivationKind.StartupTask;
-            }
-            catch
-            {
-                return false;
             }
         }
     }

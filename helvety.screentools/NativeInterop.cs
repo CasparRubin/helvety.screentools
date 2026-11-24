@@ -35,6 +35,9 @@ namespace helvety.screentools
             int cy,
             uint uFlags);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern nint FindWindow(string? lpClassName, string? lpWindowName);
+
         internal static nint GetWindowLongPtr(nint hWnd, int nIndex)
         {
             return IntPtr.Size == 8
