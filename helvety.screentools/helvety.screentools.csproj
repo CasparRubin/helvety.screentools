@@ -22,9 +22,9 @@
     <IsAotCompatible>true</IsAotCompatible>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- MSIX / About: bump for each release (must increase for in-place upgrades). -->
-    <ApplicationDisplayVersion>2.7.1.0</ApplicationDisplayVersion>
-    <ApplicationVersion>2.7.1.0</ApplicationVersion>
-    <Version>2.7.1.0</Version>
+    <ApplicationDisplayVersion>2.7.2.0</ApplicationDisplayVersion>
+    <ApplicationVersion>2.7.2.0</ApplicationVersion>
+    <Version>2.7.2.0</Version>
     <Company>Helvety</Company>
     <Product>Helvety Screen Tools</Product>
     <!-- MSIX signing: subject CN=Helvety must match Package.appxmanifest Identity Publisher -->
@@ -71,7 +71,7 @@
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="H.NotifyIcon.WinUI" Version="2.4.1" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
-    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
   </ItemGroup>
 
