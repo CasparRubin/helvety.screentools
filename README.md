@@ -132,11 +132,11 @@ A [GitHub Actions workflow](.github/workflows/release.yml) automates builds and 
 3. Tag and push:
 
 ```bash
-git tag v2.7.0.0
-git push origin v2.7.0.0
+git tag v2.7.1.0
+git push origin v2.7.1.0
 ```
 
-Use a tag that matches the four-part `ApplicationVersion` in `helvety.screentools.csproj` (for example `v2.7.0.0`). **About** shows the full four-part version when installed (MSIX) or unpackaged.
+Use a tag that matches the four-part `ApplicationVersion` in `helvety.screentools.csproj` (for example `v2.7.1.0`). **About** shows the full four-part version when installed (MSIX) or unpackaged.
 
 The same workflow runs on every push to `main` and on pull requests (publish for all platforms plus a startup smoke test of the trimmed x64/x86 builds). On a `v*` tag it also checks that the tag matches the versions in `helvety.screentools.csproj`, `Package.appxmanifest`, and `app.manifest`, builds self-contained portable ZIPs for **x64**, **x86**, and **arm64** (`helvety-screentools-v<tag>-win-<arch>.zip`), and creates a GitHub Release with auto-generated release notes and the ZIPs attached. No certificate or MSIX signing is needed for the portable distribution. Workflow actions are pinned to commit SHAs and kept current by Dependabot.
 
