@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using helvety.screentools.Capture;
 using helvety.screentools.Services;
@@ -13,10 +14,13 @@ namespace helvety.screentools
         private const int TrayCreateRetryCount = 3;
         private const int TrayCreateRetryDelayMilliseconds = 500;
 
+        private const string SingleInstanceMutexName = @"Local\Helvety.ScreenTools";
+
         private MainWindow? _window;
         private CaptureCoordinator? _captureCoordinator;
         private LiveDrawCoordinator? _liveDrawCoordinator;
         private TrayIconService? _trayIconService;
+        private Mutex? _singleInstanceMutex;
         internal static Window? MainAppWindow { get; private set; }
         internal static HotkeyService? HotkeyService { get; private set; }
         internal static event Action<string>? SessionStatusPublished;
@@ -41,6 +45,20 @@ namespace helvety.screentools
 
         protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
         {
+            if (StartupLaunchService.ShouldYieldStartupToForeignRunKey())
+            {
+                AppLog.Info("Packaged startup task disabled: an enabled Run key already launches a different executable.");
+                DisablePackagedStartupAndExit();
+                return;
+            }
+
+            if (!TryAcquireSingleInstance())
+            {
+                AppLog.Info("Another Helvety Screen Tools instance is already running; exiting.");
+                Exit();
+                return;
+            }
+
             var silentLaunch = StartupLaunchService.IsSilentStartupLaunch();
             AppLog.Info(silentLaunch ? "Launching from Windows startup (hidden to tray)." : "Launching with main window.");
 
@@ -95,6 +113,43 @@ namespace helvety.screentools
             }
 
             _window.DispatcherQueue.TryEnqueue(() => _ = FinishTrayAndStartupAsync(silentLaunch));
+        }
+
+        private void DisablePackagedStartupAndExit()
+        {
+            // WinRT startup-task calls stay off this UI thread so waiting here cannot deadlock the dispatcher.
+            Task.Run(async () => await StartupLaunchService.DisableAsync()).GetAwaiter().GetResult();
+            Exit();
+        }
+
+        private bool TryAcquireSingleInstance()
+        {
+            // Named mutex, not AppInstance: the Run-key exe and the packaged exe do not share package identity.
+            try
+            {
+                _singleInstanceMutex = new Mutex(false, SingleInstanceMutexName);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn("Single-instance mutex could not be created; continuing.", ex);
+                return true;
+            }
+
+            try
+            {
+                if (_singleInstanceMutex.WaitOne(0))
+                {
+                    return true;
+                }
+            }
+            catch (AbandonedMutexException)
+            {
+                return true;
+            }
+
+            _singleInstanceMutex.Dispose();
+            _singleInstanceMutex = null;
+            return false;
         }
 
         private async Task FinishTrayAndStartupAsync(bool silentLaunch)

@@ -60,6 +60,42 @@ namespace helvety.screentools.Services
             return false;
         }
 
+        /// <summary>
+        /// Packaged startup must not stay armed when an enabled Run key already launches a different exe.
+        /// Those two processes do not share package identity, so both would install a keyboard hook.
+        /// </summary>
+        internal static bool ShouldYieldStartupToForeignRunKey()
+        {
+            if (!AppIdentity.IsPackaged)
+            {
+                return false;
+            }
+
+            if (GetUnpackagedState() != StartupTaskState.Enabled)
+            {
+                return false;
+            }
+
+            var runExePath = TryParseRunCommandExePath(ReadRunCommand());
+            var currentExePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(runExePath) || string.IsNullOrWhiteSpace(currentExePath))
+            {
+                return false;
+            }
+
+            try
+            {
+                var runFullPath = Path.GetFullPath(runExePath);
+                var currentFullPath = Path.GetFullPath(currentExePath);
+                return !string.Equals(runFullPath, currentFullPath, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException)
+            {
+                AppLog.Warn("Startup Run key path could not be compared.", ex);
+                return false;
+            }
+        }
+
         internal static async Task<StartupTaskState?> GetStateAsync()
         {
             try
@@ -122,8 +158,7 @@ namespace helvety.screentools.Services
 
         private static StartupTaskState GetUnpackagedState()
         {
-            using var runKey = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
-            var runCommand = runKey?.GetValue(RunValueName) as string;
+            var runCommand = ReadRunCommand();
             if (string.IsNullOrWhiteSpace(runCommand))
             {
                 return StartupTaskState.Disabled;
@@ -192,6 +227,30 @@ namespace helvety.screentools.Services
             {
                 approvedKey?.DeleteValue(RunValueName, throwOnMissingValue: false);
             }
+        }
+
+        private static string? ReadRunCommand()
+        {
+            using var runKey = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
+            return runKey?.GetValue(RunValueName) as string;
+        }
+
+        private static string? TryParseRunCommandExePath(string? runCommand)
+        {
+            if (string.IsNullOrWhiteSpace(runCommand))
+            {
+                return null;
+            }
+
+            var trimmed = runCommand.Trim();
+            if (trimmed[0] == '"')
+            {
+                var endQuote = trimmed.IndexOf('"', 1);
+                return endQuote > 1 ? trimmed[1..endQuote] : null;
+            }
+
+            var separator = trimmed.IndexOf(' ');
+            return separator < 0 ? trimmed : trimmed[..separator];
         }
 
         private static string? BuildUnpackagedRunCommand()
